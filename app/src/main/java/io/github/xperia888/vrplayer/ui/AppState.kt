@@ -147,7 +147,7 @@ class AppState(
     } else go(Screen.Servers)
   }
 
-  fun setPassthrough(enabled: Boolean) {
+  fun changePassthrough(enabled: Boolean) {
     passthrough = enabled
     onPassthroughChanged(enabled)
   }

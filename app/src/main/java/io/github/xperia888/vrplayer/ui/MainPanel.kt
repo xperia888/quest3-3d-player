@@ -325,14 +325,14 @@ private fun PlayerScreen(state: AppState, player: PlayerController) {
         VideoLayout.PRESETS.forEach { preset ->
           FilterChip(
               selected = player.layout == preset,
-              onClick = { player.setLayout(preset) },
+              onClick = { player.changeLayout(preset) },
               label = { Text(preset.label) },
           )
         }
       }
       if (player.layout.projection == Projection.FLAT) {
-        LabeledSlider("Screen size", player.screenHeight, 0.6f..6f, "%.1f m tall", player::setScreenHeight)
-        LabeledSlider("Distance", player.screenDistance, 1f..12f, "%.1f m", player::setScreenDistance)
+        LabeledSlider("Screen size", player.screenHeight, 0.6f..6f, "%.1f m tall", player::changeScreenHeight)
+        LabeledSlider("Distance", player.screenDistance, 1f..12f, "%.1f m", player::changeScreenDistance)
       }
       Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         OutlinedButton(onClick = player::recenter) {
@@ -342,7 +342,7 @@ private fun PlayerScreen(state: AppState, player: PlayerController) {
         }
         Spacer(Modifier.weight(1f))
         Text("Passthrough")
-        Switch(checked = state.passthrough, onCheckedChange = state::setPassthrough)
+        Switch(checked = state.passthrough, onCheckedChange = state::changePassthrough)
       }
     }
   }

@@ -174,19 +174,19 @@ class PlayerController(
   fun seekBy(deltaMs: Long) = seekTo(player.currentPosition + deltaMs)
 
   /** User picked a layout; remember it for this file. */
-  fun setLayout(newLayout: VideoLayout) {
+  fun changeLayout(newLayout: VideoLayout) {
     layout = newLayout
     current?.let { store.saveLayoutOverride(it.toUri(), newLayout) }
     if (frameWidth > 0) screen.show(newLayout, frameWidth, frameHeight)
   }
 
-  fun setScreenHeight(meters: Float) {
+  fun changeScreenHeight(meters: Float) {
     screenHeight = meters
     screen.screenHeight = meters
     store.screenHeightMeters = meters
   }
 
-  fun setScreenDistance(meters: Float) {
+  fun changeScreenDistance(meters: Float) {
     screenDistance = meters
     screen.distance = meters
     store.screenDistanceMeters = meters
