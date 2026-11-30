@@ -37,7 +37,7 @@ class PlaybackStore(context: Context) {
     set(v) = prefs.edit().putFloat("screen_distance", v).apply()
 
   var passthrough: Boolean
-    get() = prefs.getBoolean("passthrough", false)
+    get() = prefs.getBoolean("passthrough", true)
     set(v) = prefs.edit().putBoolean("passthrough", v).apply()
 
   private companion object {
