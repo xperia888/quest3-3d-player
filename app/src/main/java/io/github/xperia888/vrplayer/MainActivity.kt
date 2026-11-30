@@ -109,7 +109,8 @@ class MainActivity : AppSystemActivity() {
                 UIPanelSettings(
                     shape = QuadShapeOptions(width = UI_WIDTH_M, height = UI_HEIGHT_M),
                     style = PanelStyleOptions(themeResourceId = R.style.PanelTransparent),
-                    display = DpPerMeterDisplayOptions(),
+                    // 1000 dp per meter gives the layout ~1100x720 dp to work with (the default is 500).
+                    display = DpPerMeterDisplayOptions(1000f),
                 )
               },
           )
