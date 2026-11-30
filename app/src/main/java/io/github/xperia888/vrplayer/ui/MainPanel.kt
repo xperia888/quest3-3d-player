@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowBack
@@ -47,6 +46,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -64,7 +64,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
@@ -156,6 +155,31 @@ private fun EditServerScreen(state: AppState, existing: NasServer?) {
   var user by rememberSaveable { mutableStateOf(existing?.username.orEmpty()) }
   var pass by rememberSaveable { mutableStateOf(existing?.password.orEmpty()) }
   var domain by rememberSaveable { mutableStateOf(existing?.domain.orEmpty()) }
+  // Which field the on-panel keyboard types into.
+  var active by rememberSaveable { mutableStateOf(FormField.HOST) }
+
+  fun valueOf(f: FormField) =
+      when (f) {
+        FormField.NAME -> name
+        FormField.HOST -> host
+        FormField.PORT -> port
+        FormField.SHARE -> share
+        FormField.DOMAIN -> domain
+        FormField.USER -> user
+        FormField.PASSWORD -> pass
+      }
+
+  fun update(f: FormField, v: String) {
+    when (f) {
+      FormField.NAME -> name = v
+      FormField.HOST -> host = v
+      FormField.PORT -> port = v.filter(Char::isDigit).take(5)
+      FormField.SHARE -> share = v
+      FormField.DOMAIN -> domain = v
+      FormField.USER -> user = v
+      FormField.PASSWORD -> pass = v
+    }
+  }
 
   fun build() =
       NasServer(
@@ -170,49 +194,148 @@ private fun EditServerScreen(state: AppState, existing: NasServer?) {
       )
   val valid = host.isNotBlank() && share.isNotBlank()
 
-  Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-    Header(if (existing == null) "Add NAS" else "Edit NAS", onBack = state::backToServers)
-    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-      Field("Name (optional)", name, { name = it }, Modifier.weight(1f))
-      Field("Host or IP", host, { host = it }, Modifier.weight(1f))
-      Field("Port", port, { port = it.filter(Char::isDigit) }, Modifier.width(110.dp), KeyboardType.Number)
-    }
-    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-      Field("Share (e.g. video)", share, { share = it }, Modifier.weight(1f))
-      Field("Domain (optional)", domain, { domain = it }, Modifier.weight(1f))
-    }
-    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-      Field("Username (blank = guest)", user, { user = it }, Modifier.weight(1f))
-      Field("Password", pass, { pass = it }, Modifier.weight(1f), KeyboardType.Password, password = true)
-    }
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-      OutlinedButton(onClick = { state.testServer(build()) }, enabled = valid) { Text("Test connection") }
+  @Composable
+  fun F(f: FormField, modifier: Modifier) =
+      Field(f.label, valueOf(f), active == f, { active = f }, modifier, password = f == FormField.PASSWORD)
+
+  Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Header(if (existing == null) "Add NAS" else "Edit NAS", onBack = state::backToServers) {
+      state.testResult?.let {
+        Text(it, Modifier.width(360.dp), maxLines = 2, overflow = TextOverflow.Ellipsis, fontSize = 15.sp)
+        Spacer(Modifier.width(12.dp))
+      }
+      OutlinedButton(onClick = { state.testServer(build()) }, enabled = valid) { Text("Test") }
+      Spacer(Modifier.width(8.dp))
       Button(onClick = { state.saveServer(build()) }, enabled = valid) { Text("Save") }
-      state.testResult?.let { Text(it, Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis) }
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+      F(FormField.HOST, Modifier.weight(1.4f))
+      F(FormField.PORT, Modifier.width(100.dp))
+      F(FormField.SHARE, Modifier.weight(1f))
+      F(FormField.NAME, Modifier.weight(1f))
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+      F(FormField.USER, Modifier.weight(1f))
+      F(FormField.PASSWORD, Modifier.weight(1f))
+      F(FormField.DOMAIN, Modifier.weight(0.7f))
+    }
+    OnPanelKeyboard(
+        numbersOnly = active == FormField.PORT,
+        onKey = { update(active, valueOf(active) + it) },
+        onBackspace = { update(active, valueOf(active).dropLast(1)) },
+        onClear = { update(active, "") },
+        onNext = { active = FormField.entries[(active.ordinal + 1) % FormField.entries.size] },
+    )
+  }
+}
+
+private enum class FormField(val label: String) {
+  HOST("Host or IP"),
+  PORT("Port"),
+  SHARE("Share (e.g. video)"),
+  NAME("Name (optional)"),
+  USER("Username (blank = guest)"),
+  PASSWORD("Password"),
+  DOMAIN("Domain (optional)"),
+}
+
+/**
+ * A read-only text field driven by [OnPanelKeyboard]. The Quest system keyboard doesn't reliably
+ * appear for text fields inside Spatial SDK panels, so typing happens on the panel itself.
+ */
+@Composable
+private fun Field(
+    label: String,
+    value: String,
+    active: Boolean,
+    onActivate: () -> Unit,
+    modifier: Modifier = Modifier,
+    password: Boolean = false,
+) {
+  val highlight = MaterialTheme.colorScheme.primary
+  Box(modifier) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = {},
+        readOnly = true,
+        label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth(),
+        visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
+        colors =
+            OutlinedTextFieldDefaults.colors(
+                unfocusedBorderColor = if (active) highlight else Color.White.copy(alpha = 0.35f),
+                focusedBorderColor = if (active) highlight else Color.White.copy(alpha = 0.35f),
+                unfocusedLabelColor = if (active) highlight else Color.White.copy(alpha = 0.6f),
+                focusedLabelColor = if (active) highlight else Color.White.copy(alpha = 0.6f),
+            ),
+    )
+    // Transparent overlay so a tap selects the field without focusing it (no system IME).
+    Box(Modifier.matchParentSize().padding(top = 8.dp).clickable(onClick = onActivate))
+  }
+}
+
+private val LetterRows = listOf("1234567890", "qwertyuiop", "asdfghjkl", "zxcvbnm")
+private val SymbolRows = listOf("1234567890", "!@#$%^&*()", "-_=+[]{};:", "'\"\\/|<>?,~`")
+
+@Composable
+private fun OnPanelKeyboard(
+    numbersOnly: Boolean,
+    onKey: (String) -> Unit,
+    onBackspace: () -> Unit,
+    onClear: () -> Unit,
+    onNext: () -> Unit,
+) {
+  var shift by remember { mutableStateOf(false) }
+  var symbols by remember { mutableStateOf(false) }
+  val rows = if (numbersOnly) LetterRows.take(1) else if (symbols) SymbolRows else LetterRows
+  Column(
+      Modifier.fillMaxWidth()
+          .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(16.dp))
+          .padding(8.dp),
+      verticalArrangement = Arrangement.spacedBy(6.dp),
+      horizontalAlignment = Alignment.CenterHorizontally,
+  ) {
+    rows.forEach { row ->
+      Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        row.forEach { c ->
+          val text = if (shift && !symbols) c.uppercase() else c.toString()
+          Key(text, Modifier.width(64.dp)) {
+            onKey(text)
+            if (shift) shift = false
+          }
+        }
+        if (row == rows.last() && !numbersOnly && !symbols) {
+          Key(".", Modifier.width(64.dp)) { onKey(".") }
+        }
+      }
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+      if (!numbersOnly) {
+        Key(if (shift) "⇧ ON" else "⇧", Modifier.width(90.dp), enabled = !symbols) { shift = !shift }
+        Key(if (symbols) "abc" else "#+=", Modifier.width(90.dp)) { symbols = !symbols }
+        Key("space", Modifier.width(220.dp)) { onKey(" ") }
+      }
+      Key("⌫", Modifier.width(90.dp)) { onBackspace() }
+      Key("Clear", Modifier.width(90.dp)) { onClear() }
+      Key("Next ›", Modifier.width(110.dp)) { onNext() }
     }
   }
 }
 
 @Composable
-private fun Field(
-    label: String,
-    value: String,
-    onChange: (String) -> Unit,
-    modifier: Modifier = Modifier,
-    keyboardType: KeyboardType = KeyboardType.Text,
-    password: Boolean = false,
-) {
-  OutlinedTextField(
-      value = value,
-      onValueChange = onChange,
-      label = { Text(label) },
-      singleLine = true,
-      modifier = modifier,
-      keyboardOptions = KeyboardOptions(keyboardType = keyboardType, autoCorrect = false),
-      visualTransformation =
-          if (password) PasswordVisualTransformation()
-          else VisualTransformation.None,
-  )
+private fun Key(label: String, modifier: Modifier, enabled: Boolean = true, onClick: () -> Unit) {
+  Box(
+      modifier.height(48.dp)
+          .background(
+              Color.White.copy(alpha = if (enabled) 0.12f else 0.04f),
+              RoundedCornerShape(10.dp),
+          )
+          .clickable(enabled = enabled, onClick = onClick),
+      contentAlignment = Alignment.Center,
+  ) {
+    Text(label, fontSize = 20.sp, color = Color.White.copy(alpha = if (enabled) 1f else 0.4f))
+  }
 }
 
 // ---------------------------------------------------------------- Browser
