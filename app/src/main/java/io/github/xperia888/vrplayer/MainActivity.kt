@@ -36,6 +36,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 class MainActivity : AppSystemActivity() {
 
@@ -90,6 +92,12 @@ class MainActivity : AppSystemActivity() {
             Transform(uiPose()),
             Grabbable(true, GrabbableType.FACE),
         )
+    // Head tracking often isn't live yet when the scene becomes ready, so the first placement may
+    // use a guessed head pose. Place the panel again once tracking has settled.
+    scope.launch {
+      delay(1_500)
+      uiPanel?.setComponent(Transform(uiPose()))
+    }
   }
 
   override fun registerPanels(): List<PanelRegistration> =
@@ -137,15 +145,27 @@ class MainActivity : AppSystemActivity() {
 
   /** Slightly below eye level and close, like a remote on your lap. */
   private fun uiPose(): Pose {
-    val head = scene.getViewerPose()
+    val head = trackedHeadPose()
     val fwd = head.forward()
-    val flat = Vector3(fwd.x, 0f, fwd.z).normalize()
+    val flat = if (fwd.x * fwd.x + fwd.z * fwd.z < 1e-4f) Vector3.Forward else Vector3(fwd.x, 0f, fwd.z).normalize()
     val yaw = Math.toDegrees(atan2(flat.x.toDouble(), flat.z.toDouble())).toFloat()
     val pos = head.t + flat * UI_DISTANCE_M + Vector3(0f, -UI_DROP_M, 0f)
     return Pose(pos, Quaternion(UI_TILT_DEG, yaw, 0f))
   }
 
+  /**
+   * The viewer's head pose, or a standing head at the origin if tracking hasn't started yet (the
+   * pose is then all zeros, which in floor space would put the panel under the floor).
+   */
+  private fun trackedHeadPose(): Pose {
+    val head = scene.getViewerPose()
+    return if (head.t.y > MIN_TRACKED_HEAD_HEIGHT_M) head
+    else Pose(Vector3(0f, DEFAULT_HEAD_HEIGHT_M, 0f), Quaternion(0f, 0f, 0f))
+  }
+
   private companion object {
+    const val MIN_TRACKED_HEAD_HEIGHT_M = 0.3f
+    const val DEFAULT_HEAD_HEIGHT_M = 1.5f
     const val UI_WIDTH_M = 1.1f
     const val UI_HEIGHT_M = 0.72f
     const val UI_DISTANCE_M = 0.9f
