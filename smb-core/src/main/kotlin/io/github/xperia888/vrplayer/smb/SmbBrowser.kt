@@ -45,6 +45,9 @@ class SmbBrowser(private val pool: SmbClientPool) {
         .toList()
   }
 
+  /** Disk shares visible to [server]'s login (its share field is ignored). */
+  fun listShares(server: NasServer): List<String> = pool.listShares(server)
+
   /** Throws with a readable message if the server/share/credentials don't work. */
   fun testConnection(server: NasServer) {
     pool.invalidate(server)

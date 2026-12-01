@@ -1,7 +1,9 @@
 package io.github.xperia888.vrplayer
 
 import android.os.Bundle
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.platform.ComposeView
+import androidx.core.net.toUri
 import com.meta.spatial.compose.ComposeFeature
 import com.meta.spatial.compose.ComposeViewPanelRegistration
 import com.meta.spatial.core.Entity
@@ -15,22 +17,31 @@ import com.meta.spatial.toolkit.AppSystemActivity
 import com.meta.spatial.toolkit.DpPerMeterDisplayOptions
 import com.meta.spatial.toolkit.Grabbable
 import com.meta.spatial.toolkit.GrabbableType
+import com.meta.spatial.toolkit.Material
+import com.meta.spatial.toolkit.Mesh
+import com.meta.spatial.toolkit.MeshCollision
 import com.meta.spatial.toolkit.Panel
 import com.meta.spatial.toolkit.PanelRegistration
 import com.meta.spatial.toolkit.PanelStyleOptions
 import com.meta.spatial.toolkit.QuadShapeOptions
 import com.meta.spatial.toolkit.Transform
 import com.meta.spatial.toolkit.UIPanelSettings
+import com.meta.spatial.toolkit.Visible
 import com.meta.spatial.vr.LocomotionSystem
 import com.meta.spatial.vr.VRFeature
+import io.github.xperia888.vrplayer.data.Environment
+import io.github.xperia888.vrplayer.data.NasDiscovery
 import io.github.xperia888.vrplayer.data.NasRepository
 import io.github.xperia888.vrplayer.data.PlaybackStore
 import io.github.xperia888.vrplayer.player.PlayerController
 import io.github.xperia888.vrplayer.player.SmbDataSource
+import io.github.xperia888.vrplayer.smb.Projection
 import io.github.xperia888.vrplayer.smb.SmbBrowser
 import io.github.xperia888.vrplayer.smb.SmbClientPool
 import io.github.xperia888.vrplayer.ui.AppState
 import io.github.xperia888.vrplayer.ui.MainPanel
+import io.github.xperia888.vrplayer.ui.MenuVisibilitySystem
+import io.github.xperia888.vrplayer.ui.Screen
 import kotlin.math.atan2
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -49,6 +60,8 @@ class MainActivity : AppSystemActivity() {
   private lateinit var player: PlayerController
   private lateinit var state: AppState
   private var uiPanel: Entity? = null
+  private var skybox: Entity? = null
+  private val menuVisibility = MenuVisibilitySystem { uiPanel }
   private var resumeAfterMenu = false
 
   override fun registerFeatures(): List<SpatialFeature> = listOf(VRFeature(this), ComposeFeature())
@@ -69,23 +82,47 @@ class MainActivity : AppSystemActivity() {
             browser = SmbBrowser(smbPool),
             player = player,
             scope = scope,
-            onPassthroughChanged = { on ->
-              store.passthrough = on
-              scene.enablePassthrough(on)
+            discovery = NasDiscovery(applicationContext),
+            onEnvironmentChanged = { env ->
+              store.environment = env
+              applyEnvironment()
             },
-            initialPassthrough = store.passthrough,
+            onScreenChanged = { screen ->
+              // Get the menu out of the way as soon as a video starts; bring it back after.
+              val watching = screen is Screen.Player
+              menuVisibility.autoHide = watching
+              if (watching) menuVisibility.hide() else menuVisibility.show()
+            },
+            initialEnvironment = store.environment,
         )
+    systemManager.registerSystem(menuVisibility)
+    if (repo.servers.isEmpty()) state.scanNetwork()
   }
 
   override fun onSceneReady() {
     super.onSceneReady()
     scene.setReferenceSpace(ReferenceSpace.LOCAL_FLOOR)
-    scene.enablePassthrough(store.passthrough)
     scene.setLightingEnvironment(
         ambientColor = Vector3(1.5f),
         sunColor = Vector3(0f),
         sunDirection = -Vector3(1f, 3f, 2f),
     )
+    skybox =
+        Entity.create(
+            Mesh("mesh://skybox".toUri(), hittable = MeshCollision.NoCollision),
+            Material().apply {
+              baseTextureAndroidResourceId = R.drawable.skybox_space
+              unlit = true // Stars shouldn't be shaded by scene lighting.
+            },
+            Transform(Pose(Vector3(0f))),
+            Visible(false),
+        )
+    applyEnvironment()
+    // Re-apply when a video starts/stops or changes between flat and 180°/360°.
+    scope.launch {
+      snapshotFlow { player.current != null && player.layout.projection != Projection.FLAT }
+          .collect { applyEnvironment() }
+    }
     uiPanel =
         Entity.create(
             Panel(R.id.ui_panel),
@@ -109,8 +146,7 @@ class MainActivity : AppSystemActivity() {
                 UIPanelSettings(
                     shape = QuadShapeOptions(width = UI_WIDTH_M, height = UI_HEIGHT_M),
                     style = PanelStyleOptions(themeResourceId = R.style.PanelTransparent),
-                    // 1000 dp per meter gives the layout ~1100x720 dp to work with (the default is 500).
-                    display = DpPerMeterDisplayOptions(1000f),
+                    display = DpPerMeterDisplayOptions(UI_LAYOUT_WIDTH_DP / UI_WIDTH_M),
                 )
               },
           )
@@ -121,6 +157,20 @@ class MainActivity : AppSystemActivity() {
     super.onRecenter(isUserInitiated)
     if (::player.isInitialized) player.recenter()
     uiPanel?.setComponent(Transform(uiPose()))
+    menuVisibility.show()
+  }
+
+  /**
+   * Space shows the starfield, Dark is an empty black void, My room turns on passthrough. While a
+   * 180°/360° video plays the starfield is hidden: it sits in front of the video's compositor layer
+   * and would cover it.
+   */
+  private fun applyEnvironment() {
+    if (!::state.isInitialized) return
+    val env = state.environment
+    val immersiveVideo = player.current != null && player.layout.projection != Projection.FLAT
+    skybox?.setComponent(Visible(env == Environment.SPACE && !immersiveVideo))
+    scene.enablePassthrough(env == Environment.PASSTHROUGH)
   }
 
   /** Pause while the system menu is open (FOCUSED -> VISIBLE), resume when it closes. */
@@ -167,10 +217,13 @@ class MainActivity : AppSystemActivity() {
   private companion object {
     const val MIN_TRACKED_HEAD_HEIGHT_M = 0.3f
     const val DEFAULT_HEAD_HEIGHT_M = 1.5f
-    const val UI_WIDTH_M = 1.1f
-    const val UI_HEIGHT_M = 0.72f
-    const val UI_DISTANCE_M = 0.9f
-    const val UI_DROP_M = 0.35f
+    // Physical size of the menu. Its layout is always 1100x720 dp, so a smaller panel just means
+    // more dp per meter (sharper, smaller text).
+    const val UI_LAYOUT_WIDTH_DP = 1100f
+    const val UI_WIDTH_M = 0.8f
+    const val UI_HEIGHT_M = UI_WIDTH_M * 720f / UI_LAYOUT_WIDTH_DP
+    const val UI_DISTANCE_M = 0.75f
+    const val UI_DROP_M = 0.3f
     // Tilts the panel's face up toward your eyes; flip the sign if it leans the wrong way.
     const val UI_TILT_DEG = 15f
   }

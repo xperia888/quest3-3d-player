@@ -5,6 +5,13 @@ import io.github.xperia888.vrplayer.smb.Projection
 import io.github.xperia888.vrplayer.smb.StereoPacking
 import io.github.xperia888.vrplayer.smb.VideoLayout
 
+/** What surrounds you when you're not watching 180°/360° video. */
+enum class Environment(val label: String) {
+  SPACE("Space"),
+  DARK("Dark"),
+  PASSTHROUGH("My room"),
+}
+
 /** Per-file resume positions and layout overrides, plus viewing preferences. */
 class PlaybackStore(context: Context) {
   private val prefs = context.getSharedPreferences("playback", Context.MODE_PRIVATE)
@@ -36,9 +43,9 @@ class PlaybackStore(context: Context) {
     get() = prefs.getFloat("screen_distance", 3.0f)
     set(v) = prefs.edit().putFloat("screen_distance", v).apply()
 
-  var passthrough: Boolean
-    get() = prefs.getBoolean("passthrough", true)
-    set(v) = prefs.edit().putBoolean("passthrough", v).apply()
+  var environment: Environment
+    get() = prefs.getString("environment", null)?.let { runCatching { Environment.valueOf(it) }.getOrNull() } ?: Environment.SPACE
+    set(v) = prefs.edit().putString("environment", v.name).apply()
 
   private companion object {
     const val FINISHED_MARGIN_MS = 30_000L

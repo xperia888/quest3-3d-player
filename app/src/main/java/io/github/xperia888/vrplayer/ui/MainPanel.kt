@@ -24,6 +24,7 @@ import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.CenterFocusStrong
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
@@ -35,6 +36,7 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Replay10
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -49,7 +51,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
@@ -69,6 +70,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.xperia888.vrplayer.data.Environment
 import io.github.xperia888.vrplayer.player.PlayerController
 import io.github.xperia888.vrplayer.smb.NasServer
 import io.github.xperia888.vrplayer.smb.Projection
@@ -111,28 +113,34 @@ fun MainPanel(state: AppState) {
 private fun ServersScreen(state: AppState) {
   Column {
     Header("NAS 3D Player") {
+      OutlinedButton(onClick = state::scanNetwork, enabled = !state.scanning) {
+        Icon(Icons.Filled.Search, null)
+        Spacer(Modifier.width(8.dp))
+        Text(if (state.scanning) "Scanning…" else "Scan network")
+      }
+      Spacer(Modifier.width(8.dp))
       Button(onClick = state::addServer) {
         Icon(Icons.Filled.Add, null)
         Spacer(Modifier.width(8.dp))
-        Text("Add NAS")
+        Text("Add manually")
       }
     }
-    if (state.servers.isEmpty()) {
-      Hint("Add your NAS to start. You'll need its IP address, the share name (for example \"video\"), and a login.")
-    }
-    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+      if (state.servers.isEmpty()) {
+        item { Hint("Tap Scan network to find your NAS, or add it by IP address.") }
+      }
       items(state.servers, key = { it.id }) { server ->
         Row(
             Modifier.fillMaxWidth()
                 .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(16.dp))
                 .clickable { state.open(server) }
-                .padding(16.dp),
+                .padding(14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-          Icon(Icons.Filled.Storage, null, Modifier.size(36.dp))
-          Spacer(Modifier.width(16.dp))
+          Icon(Icons.Filled.Storage, null, Modifier.size(32.dp))
+          Spacer(Modifier.width(14.dp))
           Column(Modifier.weight(1f)) {
-            Text(server.name.ifBlank { server.host }, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+            Text(server.name.ifBlank { server.host }, fontSize = 21.sp, fontWeight = FontWeight.SemiBold)
             Text(
                 "\\\\${server.host}\\${server.share}" + if (server.isGuest) " · guest" else " · ${server.username}",
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
@@ -142,6 +150,49 @@ private fun ServersScreen(state: AppState) {
           IconButton(onClick = { state.deleteServer(server) }) { Icon(Icons.Filled.Delete, "Delete") }
         }
       }
+      if (state.scanning || state.discovered.isNotEmpty() || state.scanMessage != null) {
+        item {
+          Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Found on your network", fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
+            if (state.scanning) {
+              Spacer(Modifier.width(12.dp))
+              CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+            }
+          }
+        }
+        state.scanMessage?.let { msg -> item { Hint(msg) } }
+        val saved = state.servers.map { it.host.lowercase() }.toSet()
+        items(state.discovered, key = { "found-" + it.address }) { host ->
+          val already = host.address in saved || host.name?.lowercase()?.let { it in saved } == true
+          Row(
+              Modifier.fillMaxWidth()
+                  .clickable { state.addDiscovered(host) }
+                  .padding(horizontal = 14.dp, vertical = 10.dp),
+              verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Icon(Icons.Filled.Dns, null, Modifier.size(26.dp), tint = MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.width(14.dp))
+            Text(host.label, Modifier.weight(1f), fontSize = 18.sp)
+            Text(if (already) "Saved · add again" else "Add", color = MaterialTheme.colorScheme.primary)
+          }
+        }
+      }
+    }
+    EnvironmentPicker(state)
+  }
+}
+
+@Composable
+private fun EnvironmentPicker(state: AppState) {
+  Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Text("Background", Modifier.padding(end = 12.dp), color = Color.White.copy(alpha = 0.7f))
+    Environment.entries.forEach { env ->
+      FilterChip(
+          selected = state.environment == env,
+          onClick = { state.changeEnvironment(env) },
+          label = { Text(env.label) },
+          modifier = Modifier.padding(end = 8.dp),
+      )
     }
   }
 }
@@ -199,11 +250,13 @@ private fun EditServerScreen(state: AppState, existing: NasServer?) {
       Field(f.label, valueOf(f), active == f, { active = f }, modifier, password = f == FormField.PASSWORD)
 
   Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-    Header(if (existing == null) "Add NAS" else "Edit NAS", onBack = state::backToServers) {
+    Header(if (existing == null || existing.id.isEmpty()) "Add NAS" else "Edit NAS", onBack = state::backToServers) {
       state.testResult?.let {
-        Text(it, Modifier.width(360.dp), maxLines = 2, overflow = TextOverflow.Ellipsis, fontSize = 15.sp)
+        Text(it, Modifier.width(300.dp), maxLines = 2, overflow = TextOverflow.Ellipsis, fontSize = 15.sp)
         Spacer(Modifier.width(12.dp))
       }
+      OutlinedButton(onClick = { state.findShares(build()) }, enabled = host.isNotBlank()) { Text("Find shares") }
+      Spacer(Modifier.width(8.dp))
       OutlinedButton(onClick = { state.testServer(build()) }, enabled = valid) { Text("Test") }
       Spacer(Modifier.width(8.dp))
       Button(onClick = { state.saveServer(build()) }, enabled = valid) { Text("Save") }
@@ -218,6 +271,15 @@ private fun EditServerScreen(state: AppState, existing: NasServer?) {
       F(FormField.USER, Modifier.weight(1f))
       F(FormField.PASSWORD, Modifier.weight(1f))
       F(FormField.DOMAIN, Modifier.weight(0.7f))
+    }
+    if (state.shares.isNotEmpty() || state.shareMessage != null) {
+      Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Shares:", color = Color.White.copy(alpha = 0.7f))
+        state.shareMessage?.let { Text(it, color = Color.White.copy(alpha = 0.7f)) }
+        state.shares.take(8).forEach { name ->
+          FilterChip(selected = share == name, onClick = { share = name }, label = { Text(name) })
+        }
+      }
     }
     OnPanelKeyboard(
         numbersOnly = active == FormField.PORT,
@@ -464,9 +526,13 @@ private fun PlayerScreen(state: AppState, player: PlayerController) {
           Text("Recenter screen")
         }
         Spacer(Modifier.weight(1f))
-        Text("Passthrough")
-        Switch(checked = state.passthrough, onCheckedChange = state::changePassthrough)
+        Text(
+            "The menu hides while you watch. Press any button to bring it back.",
+            color = Color.White.copy(alpha = 0.55f),
+            fontSize = 14.sp,
+        )
       }
+      if (player.layout.projection == Projection.FLAT) EnvironmentPicker(state)
     }
   }
 }

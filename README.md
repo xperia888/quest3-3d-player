@@ -8,7 +8,9 @@ A native Quest 3 video player for 3D and VR video that streams straight from a N
 - **Auto-detects the format** from common filename tags (`3D`, `HSBS`, `SBS`, `LR`, `OU`, `TAB`, `180`, `VR180`, `360`, `TB`, ...). If it guesses wrong, pick the right type in the player and it's remembered for that file.
 - **Hardware decoding** via ExoPlayer (H.264, HEVC, VP9, AV1 where the Quest supports it), with MP4, MKV, MOV, WebM, TS/M2TS and more.
 - **Resume:** remembers where you stopped in each file. It pauses when you open the system menu, and a long-press of the Meta button recenters the screen and controls.
-- **Passthrough toggle:** watch in a black void or in your room.
+- **Finds your NAS for you:** *Scan network* uses Bonjour/mDNS plus a quick sweep of the local subnet for SMB servers, and *Find shares* lists the shares on a server so you don't have to type them.
+- **Backgrounds:** a starfield, a black void, or your own room (passthrough).
+- **Menu stays out of the way:** it hides when a video starts and after a few seconds idle; press any button to bring it back.
 
 ## Stack
 
@@ -22,7 +24,8 @@ A native Quest 3 video player for 3D and VR video that streams straight from a N
 ## Project layout
 
 ```
-smb-core/   Pure-JVM library: SMB browsing, streaming reader, format detection. Has its own unit tests.
+smb-core/   Pure-JVM library: SMB browsing, share listing, streaming reader, LAN scan, format detection. Has its own tests.
+tools/      make_skybox.py regenerates the starfield background texture.
 app/        The Quest app.
   MainActivity.kt          Spatial activity: control panel, recenter, pause on system menu
   player/SmbDataSource.kt  ExoPlayer DataSource for smb:// URIs
@@ -51,10 +54,10 @@ cd smb-core && ../gradlew test
 
 ## Using it
 
-1. Tap **Add NAS**. Enter the NAS's IP address, the **share name** (the top-level shared folder, for example `video` for `\\192.168.1.10\video`), and your username and password. Leave the username blank for guest access. Tap **Test connection**, then **Save**.
+1. Tap **Scan network** and pick your NAS (or **Add manually** with its IP address). Enter your username and password (blank username = guest), tap **Find shares** and pick the share, then **Test** and **Save**. Text is typed with the keyboard on the panel.
 2. Tap the NAS to browse it. Only folders and video files are shown; tap **Show all files** to see everything.
 3. Tap a video to play it. The badge next to each file shows the detected format.
-4. In the player you can change the video type, screen size and distance, toggle passthrough, or recenter. Point at the screen and grab it to move it. The collapse arrow shrinks the controls while you watch.
+4. The menu hides as soon as the video starts. Press any controller button (or pinch) to bring it back; it hides again after a few seconds. From there you can change the video type, screen size and distance, background, or recenter. Point at the screen and grab it to move it.
 
 ### NAS settings
 
@@ -76,7 +79,6 @@ Half vs. full packing is worked out from the frame size, so a 1920×1080 Half-SB
 
 ## Known limits (MVP)
 
-- smbj can't list a NAS's shares, so you type the share name.
 - Apple spatial video (MV-HEVC) and fisheye-projected 180° clips aren't handled yet.
 - No subtitle picker or audio-track picker yet.
 - Changing the video type rebuilds the screen, which can cause a brief black frame.

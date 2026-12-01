@@ -40,3 +40,28 @@ class SmbLocationTest {
     assertEquals(listOf("Ep1", "ep2", "ep02b", "ep10"), sorted)
   }
 }
+
+class NetworkScannerTest {
+  @Test
+  fun subnetHostsSkipsNetworkAndBroadcast() {
+    val hosts = NetworkScanner.subnetHosts("192.168.1.37", 24)
+    assertEquals(254, hosts.size)
+    assertEquals("192.168.1.1", hosts.first())
+    assertEquals("192.168.1.254", hosts.last())
+  }
+
+  @Test
+  fun largeSubnetsAreNarrowedToSlash24() {
+    val hosts = NetworkScanner.subnetHosts("10.20.30.40", 16)
+    assertEquals(254, hosts.size)
+    assertEquals("10.20.30.1", hosts.first())
+  }
+
+  @Test
+  fun probeFindsListeningPort() {
+    java.net.ServerSocket(0, 50, java.net.InetAddress.getByName("127.0.0.1")).use { server ->
+      val found = NetworkScanner.probe(listOf("127.0.0.1", "127.0.0.2"), port = server.localPort, timeoutMs = 300)
+      assertEquals(listOf("127.0.0.1"), found.map { it.address })
+    }
+  }
+}

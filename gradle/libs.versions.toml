@@ -7,6 +7,7 @@ coreKtx = "1.13.1"
 composeBom = "2024.09.03"
 media3 = "1.4.1"
 smbj = "0.15.0"
+dcerpc = "0.12.13"
 junit = "4.13.2"
 
 [libraries]
@@ -25,6 +26,7 @@ media3-exoplayer = { group = "androidx.media3", name = "media3-exoplayer", versi
 
 kotlinx-coroutines-android = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-android", version.ref = "coroutines" }
 smbj = { group = "com.hierynomus", name = "smbj", version.ref = "smbj" }
+dcerpc = { group = "com.rapid7.client", name = "dcerpc", version.ref = "dcerpc" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 
 [plugins]

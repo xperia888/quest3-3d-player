@@ -3,8 +3,11 @@ package io.github.xperia888.vrplayer.ui
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import io.github.xperia888.vrplayer.data.Environment
+import io.github.xperia888.vrplayer.data.NasDiscovery
 import io.github.xperia888.vrplayer.data.NasRepository
 import io.github.xperia888.vrplayer.player.PlayerController
+import io.github.xperia888.vrplayer.smb.DiscoveredHost
 import io.github.xperia888.vrplayer.smb.NasServer
 import io.github.xperia888.vrplayer.smb.SmbBrowser
 import io.github.xperia888.vrplayer.smb.SmbEntry
@@ -31,8 +34,10 @@ class AppState(
     private val browser: SmbBrowser,
     val player: PlayerController,
     private val scope: CoroutineScope,
-    private val onPassthroughChanged: (Boolean) -> Unit,
-    initialPassthrough: Boolean,
+    private val discovery: NasDiscovery,
+    private val onEnvironmentChanged: (Environment) -> Unit,
+    private val onScreenChanged: (Screen) -> Unit,
+    initialEnvironment: Environment,
 ) {
   var screen by mutableStateOf<Screen>(Screen.Servers)
     private set
@@ -48,7 +53,18 @@ class AppState(
     private set
   var showAllFiles by mutableStateOf(false)
     private set
-  var passthrough by mutableStateOf(initialPassthrough)
+  var environment by mutableStateOf(initialEnvironment)
+    private set
+  var discovered by mutableStateOf<List<DiscoveredHost>>(emptyList())
+    private set
+  var scanning by mutableStateOf(false)
+    private set
+  var scanMessage by mutableStateOf<String?>(null)
+    private set
+  /** Shares found on the server being edited, from "Find shares". */
+  var shares by mutableStateOf<List<String>>(emptyList())
+    private set
+  var shareMessage by mutableStateOf<String?>(null)
     private set
   /** Collapses the control panel to a small bar while watching. */
   var controlsCollapsed by mutableStateOf(false)
@@ -58,6 +74,43 @@ class AppState(
 
   // ---- Servers ----
   fun addServer() = go(Screen.EditServer(null))
+
+  /** Opens the Add NAS form pre-filled with a host found on the network. */
+  fun addDiscovered(host: DiscoveredHost) =
+      go(Screen.EditServer(NasServer(id = "", name = host.name.orEmpty(), host = host.address, share = "", port = host.port)))
+
+  fun scanNetwork() {
+    if (scanning) return
+    scanning = true
+    scanMessage = null
+    scope.launch {
+      val result = runCatching { discovery.scan() }
+      scanning = false
+      result.fold(
+          { found ->
+            discovered = found
+            if (found.isEmpty()) scanMessage = "No file servers found. Check that SMB is on and the headset is on the same Wi-Fi."
+          },
+          { scanMessage = "Scan failed: ${describe(it)}" },
+      )
+    }
+  }
+
+  /** Lists the shares on [server] so the user can pick one instead of typing it. */
+  fun findShares(server: NasServer) {
+    shareMessage = "Looking for shares…"
+    shares = emptyList()
+    scope.launch {
+      val result = withContext(Dispatchers.IO) { runCatching { browser.listShares(server) } }
+      result.fold(
+          {
+            shares = it
+            shareMessage = if (it.isEmpty()) "No shares visible to this login." else null
+          },
+          { shareMessage = "Couldn't list shares: ${describe(it)}" },
+      )
+    }
+  }
 
   fun editServer(server: NasServer) = go(Screen.EditServer(server))
 
@@ -147,16 +200,22 @@ class AppState(
     } else go(Screen.Servers)
   }
 
-  fun changePassthrough(enabled: Boolean) {
-    passthrough = enabled
-    onPassthroughChanged(enabled)
+  fun changeEnvironment(env: Environment) {
+    environment = env
+    onEnvironmentChanged(env)
   }
 
   fun backToServers() = go(Screen.Servers)
 
   private fun go(s: Screen) {
+    val enteringForm = s is Screen.EditServer && screen !is Screen.EditServer
     screen = s
-    if (s !is Screen.EditServer) testResult = null
+    if (s !is Screen.EditServer || enteringForm) {
+      testResult = null
+      shares = emptyList()
+      shareMessage = null
+    }
+    onScreenChanged(s)
   }
 
   private fun describe(t: Throwable): String {
