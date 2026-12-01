@@ -54,6 +54,13 @@ class SmbIntegrationTest {
   private val local get() = File(env.getValue("SMB_TEST_LOCAL"))
 
   @Test
+  fun listsShares() {
+    val shares = pool.listShares(server)
+    assertTrue("shares were $shares", server.share.uppercase() in shares.map { it.uppercase() })
+    assertTrue(shares.none { it.endsWith("$") })
+  }
+
+  @Test
   fun listsFolderWithVideosOnly() {
     val folder = server.location(remotePath).parent()!!
     val entries = SmbBrowser(pool).list(server, folder)

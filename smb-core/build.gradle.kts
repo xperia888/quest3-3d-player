@@ -16,5 +16,7 @@ dependencies {
   // smbj pulls in BouncyCastle (bcprov) at runtime; we use its BC security provider because
   // Android's JCE has no MD4, which NTLM authentication needs.
   api(libs.smbj)
+  // MS-SRVS over DCE/RPC, used only to list a server's shares.
+  implementation(libs.dcerpc) { exclude(group = "com.hierynomus", module = "smbj") }
   testImplementation(libs.junit)
 }
